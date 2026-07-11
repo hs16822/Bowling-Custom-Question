@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Custom Quiz Bowling Game</title>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --ball-blue: #00a8ff;
+            --bg-ui: rgba(255, 255, 255, 0.95);
+            --text: #2d3436;
+            --danger: #d63031;
+            --success: #00b894;
+            --primary: #0984e3;
+            --yellow: #fdcb6e;
+            --dark: #1a1a2e;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            background: var(--dark);
+            overflow: hidden;
+            font-family: 'Microsoft JhengHei', 'Segoe UI', Arial, sans-serif;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        button, input, textarea, select { font-family: inherit; }
+        button { touch-action: manipulation; }
+        input, textarea, select { user-select: text; -webkit-user-select: text; }
+
+        .loader-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0a0a0a; z-index: 9999; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.8s ease; }
+        .loader-container.fade-out { opacity: 0; pointer-events: none; }
+        .loader { position: relative; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; margin-bottom: 20px; box-shadow: 0 0 40px rgba(0, 168, 255, 0.5); }
+        .ball-animation { position: absolute; top: 0; left: 0; width: 100%; height: 100%; animation: spin .8s infinite linear; }
+        .ball-gradient { position: absolute; top: -70px; left: -60px; width: 200px; height: 200px; background: radial-gradient(ellipse at center, #74b9ff 11%, #00a8ff 34%, #005f8d 100%); }
+        .hole { position: absolute; width: 10px; height: 10px; background: rgba(0,0,0,0.8); border-radius: 50%; }
+        .hole:nth-child(1) { top: 18px; left: 60px; }
+        .hole:nth-child(2) { top: 20px; left: 35px; }
+        .hole:nth-child(3) { top: 38px; left: 50px; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .loader-text { color: var(--ball-blue); font-size: 18px; font-weight: bold; letter-spacing: 3px; text-transform: uppercase; }
+
+        .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 100; display: none; flex-direction: column; box-sizing: border-box; background: rgba(26, 26, 46, 0.88); backdrop-filter: blur(10px); }
+        .screen.active { display: flex; }
+
+        .lang-floating {
+            position: absolute;
+            top: 18px;
+            right: 18px;
+            z-index: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: white;
+            font-weight: 900;
+            background: rgba(0,0,0,0.32);
+            padding: 8px 10px;
+            border-radius: 999px;
+            backdrop-filter: blur(8px);
+            pointer-events: auto;
+        }
+        .lang-floating select { border-radius: 999px; padding: 8px 12px; border: none; font-weight: 900; }
+        .lobby-floating-btn {
+            position: absolute;
+            top: 72px;
+            right: 18px;
+            z-index: 500;
+            display: none;
+            align-items: center;
+            gap: 6px;
+            padding: 12px 18px;
+            border: 3px solid rgba(255,255,255,0.92);
+            border-radius: 999px;
+            background: #34495e;
+            color: #fff;
+            font-weight: 900;
+            font-size: 1rem;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+            pointer-events: auto;
+        }
+        .lobby-floating-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
+        /* 大廳 */
+        #lobby-screen { padding: 28px; justify-content: center; align-items: center; }
+        .lobby-panel {
+            width: min(1180px, 94vw);
+            max-height: 92vh;
+            overflow-y: auto;
+            background: rgba(255,255,255,0.12);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 26px;
+            padding: 26px;
+            box-shadow: 0 20px 55px rgba(0,0,0,0.45);
+        }
+        .lobby-title { color: white; font-size: clamp(2rem, 4vw, 3.8rem); margin: 0 0 18px; text-align: center; text-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        .lobby-grid { display: grid; grid-template-columns: minmax(320px, 0.95fr) minmax(360px, 1.05fr); gap: 18px; align-items: start; }
+        .setup-card { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.2); color: white; border-radius: 20px; padding: 18px; }
+        .setup-card h2 { margin: 0 0 14px; color: var(--yellow); font-size: 1.5rem; }
+        .field-row { display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); gap: 10px; align-items: center; margin: 12px 0; }
+        .field-row label { font-weight: 900; }
+        input[type="text"], textarea, select {
+            width: 100%;
+            border: 2px solid rgba(255,255,255,0.4);
+            border-radius: 12px;
+            padding: 11px 13px;
+            font-size: 1rem;
+            color: var(--text);
+            background: rgba(255,255,255,0.96);
+        }
+        textarea { min-height: 84px; resize: vertical; }
+        .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+        .btn { border: none; border-radius: 12px; padding: 11px 16px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 14px rgba(0,0,0,0.22); }
+        .btn:hover { filter: brightness(1.08); }
+        .btn-start { background: var(--primary); color: white; font-size: 1.45rem; padding: 15px 28px; border-radius: 999px; }
+        .btn-blue { background: var(--primary); color: white; }
+        .btn-green { background: var(--success); color: white; }
+        .btn-yellow { background: var(--yellow); color: var(--text); }
+        .btn-red { background: var(--danger); color: white; }
+        .btn-gray { background: #636e72; color: white; }
+        #import-file { display: none; }
+        .hint { color: rgba(255,255,255,0.85); font-size: 0.95rem; line-height: 1.5; margin: 8px 0 0; }
+        .editor-status { padding: 10px 12px; background: rgba(0,184,148,0.17); border: 1px solid rgba(0,184,148,0.45); border-radius: 12px; line-height: 1.45; font-weight: 900; margin-bottom: 12px; }
+        .editor-status.adding { background: rgba(253,203,110,0.16); border-color: rgba(253,203,110,0.5); }
+        .options-editor { display: grid; gap: 10px; margin-top: 10px; }
+        .option-editor-card { background: rgba(0,0,0,0.18); border: 1px solid rgba(255,255,255,0.18); border-radius: 14px; padding: 12px; display: grid; gap: 8px; }
+        .option-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+        .option-top label { display: flex; gap: 8px; align-items: center; font-weight: 900; }
+        .question-list { display: grid; gap: 12px; max-height: 56vh; overflow-y: auto; padding-right: 4px; }
+        .folder-card { background: rgba(255,255,255,0.12); border-radius: 16px; padding: 12px; border: 1px solid rgba(255,255,255,0.15); }
+        .folder-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .folder-head h3 { color: var(--yellow); margin: 0; font-size: 1.2rem; }
+        .tag { display: inline-block; padding: 4px 8px; border-radius: 999px; background: rgba(0,0,0,0.36); color: white; font-size: 0.82rem; font-weight: 900; }
+        .q-card { margin-top: 9px; background: rgba(255,255,255,0.94); color: var(--text); border-radius: 12px; padding: 10px; display: grid; gap: 7px; }
+        .q-title { font-weight: 900; white-space: pre-wrap; }
+        .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .empty-state { color: white; opacity: 0.88; padding: 18px; border: 2px dashed rgba(255,255,255,0.25); border-radius: 14px; text-align: center; }
+
+        /* 測驗畫面 */
+        #quiz-screen { padding: 40px; justify-content: center; align-items: center; }
+        .quiz-card { width: min(900px, 90vw); background: rgba(255,255,255,0.96); border-radius: 30px; padding: 28px; box-shadow: 0 18px 48px rgba(0,0,0,0.45); text-align: center; }
+        .quiz-title { color: var(--primary); font-size: clamp(2rem, 5vw, 4rem); margin: 0 0 12px; }
+        .quiz-progress { display: inline-block; margin: 0 auto 12px; padding: 8px 18px; border-radius: 999px; background: rgba(9,132,227,0.12); color: var(--primary); font-size: clamp(1.05rem, 2.2vw, 1.45rem); font-weight: 900; }
+        .quiz-question { color: var(--text); font-size: clamp(1.6rem, 3.5vw, 3rem); font-weight: 900; line-height: 1.35; white-space: pre-wrap; margin: 12px 0 18px; }
+        .btn-listen { font-size: clamp(2.4rem, 5vw, 4.5rem); background: var(--ball-blue); color: white; border: none; width: clamp(110px, 16vw, 160px); height: clamp(110px, 16vw, 160px); border-radius: 50%; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 168, 255, 0.5); margin: 6px auto 18px; animation: pulse 2s infinite; display: none; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(0, 168, 255, 0.7); } 70% { box-shadow: 0 0 0 30px rgba(0, 168, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 168, 255, 0); } }
+        .quiz-feedback { color: var(--text); min-height: 32px; font-size: clamp(1.25rem, 2.8vw, 2rem); font-weight: 900; margin: 10px 0 16px; }
+        .options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; width: 100%; }
+        .option-btn { background: white; border: 4px solid #dfe6e9; font-size: clamp(1.6rem, 4vw, 3.4rem); font-family: 'Comic Sans MS', 'Microsoft JhengHei', cursive, sans-serif; padding: 24px; min-height: 110px; border-radius: 24px; cursor: pointer; box-shadow: 0 8px 18px rgba(0,0,0,0.24); transition: 0.2s; color: var(--text); font-weight: 900; }
+        .option-btn:active { transform: scale(0.95); }
+        .option-btn:disabled { cursor: default; opacity: 0.82; }
+        .option-btn.wrong { background: var(--danger); color: white; border-color: var(--danger); animation: shake 0.5s; }
+        .option-btn.correct { background: var(--success); color: white; border-color: var(--success); }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+
+        /* 保齡球 UI */
+        #bowling-ui { background: transparent; backdrop-filter: none; pointer-events: none; padding: 25px; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; pointer-events: auto; width: 100%; }
+        .score-card { background: var(--bg-ui); padding: 12px 28px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border-left: 8px solid var(--ball-blue); position: relative; min-width: 160px; }
+        .score-card span { display: block; font-size: 14px; color: #636e72; font-weight: bold; text-transform: uppercase; }
+        .score-card b { font-size: 48px; color: var(--text); line-height: 1; }
+        #countdown-timer { font-size: 16px; color: var(--danger); font-weight: bold; margin-top: 8px; display: none; animation: flash 1s infinite; }
+        @keyframes flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        #throw-indicator { background: var(--success); color: white; padding: 10px 20px; border-radius: 10px; font-size: 24px; font-weight: bold; box-shadow: 0 5px 15px rgba(0,0,0,0.3); }
+        .footer { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: auto; width: 100%; }
+        .btn-action { display: none; background: var(--success); color: white; border: none; padding: 20px 50px; font-size: 24px; font-weight: bold; border-radius: 50px; cursor: pointer; box-shadow: 0 10px 25px rgba(0,184,148,0.5); transition: 0.3s; margin: 0 auto; }
+        #hint-box { color: #ffffff; margin-bottom: 25px; pointer-events: none; text-shadow: 0 2px 10px rgba(0,0,0,0.8); }
+        .swipe-icon { font-size: 50px; animation: swipeMove 1.5s infinite; }
+        @keyframes swipeMove { 0% { transform: translateY(20px); opacity: 0; } 50% { transform: translateY(-10px); opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
+        #canvas-wrapper { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        ::-webkit-scrollbar { width: 10px; }
+        ::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 168, 255, 0.75); border-radius: 10px; }
+
+        @media (max-width: 900px) {
+            .lobby-grid, .field-row { grid-template-columns: 1fr; }
+            .lobby-panel { padding: 18px; }
+            .options-grid { grid-template-columns: 1fr; }
+            .header { margin-top: 52px; }
+            .lobby-floating-btn { top: 70px; right: 12px; padding: 10px 14px; font-size: 0.95rem; }
+            .score-card { padding: 10px 18px; min-width: 130px; }
+            .score-card b { font-size: 38px; }
+            #throw-indicator { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="loader" class="loader-container">
+        <div class="loader"><div class="ball-gradient"></div><div class="ball-animation"><div class="hole"></div><div class="hole"></div><div class="hole"></div></div></div>
+        <div class="loader-text" data-i18n="loading">Loading Game...</div>
+    </div>
+
+    <div class="lang-floating">
+        <span data-i18n="language">語言</span>
+        <select id="language-select">
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+        </select>
+    </div>
+    <button id="global-lobby-btn" class="lobby-floating-btn" type="button" data-i18n="lobbyButton">🏠 回大廳</button>
+
+    <div id="lobby-screen" class="screen active">
+        <div class="lobby-panel">
+            <h1 class="lobby-title" data-i18n="lobbyTitle">🎳 自訂題庫保齡球</h1>
+            <div class="setup-card" style="margin-bottom:18px;">
+                <h2 data-i18n="startGameTitle">開始遊戲</h2>
+                <div class="field-row">
+                    <label for="scope-select" data-i18n="questionScope">題目範圍</label>
+                    <select id="scope-select"></select>
+                </div>
+                <div class="field-row">
+                    <label for="questions-before-bowling" data-i18n="questionsBeforeBowling">進入保齡球前需答對</label>
+                    <select id="questions-before-bowling">
+                        <option value="1">1 題</option>
+                        <option value="2">2 題</option>
+                        <option value="3">3 題</option>
+                        <option value="4">4 題</option>
+                        <option value="5">5 題</option>
+                    </select>
+                </div>
+                <div class="btn-row">
+                    <button id="btn-start-game" class="btn btn-start" data-i18n="startGame">開始遊戲</button>
+                    <button id="import-json-btn" class="btn btn-blue" data-i18n="importJson">匯入 JSON</button>
+                    <button id="export-scope-btn" class="btn btn-yellow" data-i18n="exportScope">匯出目前範圍</button>
+                    <button id="export-all-btn" class="btn btn-yellow" data-i18n="exportAll">匯出全部題庫</button>
+                    <button id="download-template-btn" class="btn btn-gray" data-i18n="downloadTemplate">下載範本</button>
+                    <input id="import-file" type="file" accept="application/json,.json" multiple>
+                </div>
+                <p class="hint" data-i18n="storageHint">題庫會儲存在同台裝置的瀏覽器中。請定期匯出備份，避免清除瀏覽器資料後消失。</p>
+            </div>
+
+            <div class="lobby-grid">
+                <div class="setup-card">
+                    <h2 id="editor-heading" data-i18n="addQuestionTitle">新增自訂題目</h2>
+                    <div id="editor-status" class="editor-status adding" data-i18n="addModeHint">目前是新增模式。若要修改舊題目，請按右側題目的「編輯」。</div>
+                    <div class="field-row">
+                        <label for="folder-input" data-i18n="folder">題目資料夾</label>
+                        <input id="folder-input" type="text" placeholder="Unit 1">
+                    </div>
+                    <div class="field-row">
+                        <label for="question-type" data-i18n="questionType">題型</label>
+                        <select id="question-type">
+                            <option value="choice" data-i18n-option="choiceType">選擇題</option>
+                            <option value="tf" data-i18n-option="tfType">是非題</option>
+                            <option value="listen" data-i18n-option="listenType">聽力題</option>
+                        </select>
+                    </div>
+                    <div class="field-row">
+                        <label for="question-text" data-i18n="questionText">題目文字</label>
+                        <textarea id="question-text"></textarea>
+                    </div>
+                    <div id="listen-settings" style="display:none;">
+                        <div class="field-row">
+                            <label for="listen-text" data-i18n="listenText">聽力朗讀內容</label>
+                            <textarea id="listen-text"></textarea>
+                        </div>
+                        <div class="field-row">
+                            <label for="speech-rate" data-i18n="speechRate">語速</label>
+                            <div>
+                                <input id="speech-rate" type="range" min="0.5" max="1.5" step="0.05" value="0.85">
+                                <strong id="speech-rate-value">0.85x</strong>
+                                <button id="preview-speech-btn" type="button" class="btn btn-yellow" data-i18n="previewSpeech">試聽</button>
+                                <p class="hint" data-i18n="speechHint">聽力題會固定使用 en-US 朗讀。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <h2 style="margin-top:18px;" data-i18n="optionsTitle">選項設定</h2>
+                    <div id="options-editor" class="options-editor"></div>
+                    <div class="btn-row">
+                        <button id="add-option-btn" type="button" class="btn btn-blue" data-i18n="addOption">新增選項</button>
+                        <button id="save-question-btn" type="button" class="btn btn-green" data-i18n="saveQuestion">儲存題目</button>
+                        <button id="reset-editor-btn" type="button" class="btn btn-gray" data-i18n="clearForm">清空表單</button>
+                    </div>
+                </div>
+
+                <div class="setup-card">
+                    <h2 data-i18n="currentBank">目前題庫</h2>
+                    <div id="question-list" class="question-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="quiz-screen" class="screen">
+        <div class="quiz-card">
+            <h1 class="quiz-title" data-i18n="quizTitle">答對指定題數後開始保齡球！</h1>
+            <div id="quiz-progress" class="quiz-progress">進度：0 / 1</div>
+            <button class="btn-listen" id="btn-listen">🔊</button>
+            <div id="quiz-question" class="quiz-question"></div>
+            <div id="quiz-feedback" class="quiz-feedback" data-i18n="chooseAnswer">請選擇答案。</div>
+            <div class="options-grid" id="options-grid"></div>
+        </div>
+    </div>
+
+    <div id="bowling-ui" class="screen">
+        <div class="header">
+            <div class="score-card">
+                <span id="score-label" data-i18n="totalScore">總分</span>
+                <b id="score-val">0</b>
+                <div id="countdown-timer">Returning... 2</div>
+            </div>
+            <div id="throw-indicator">Throw 0 / 2</div>
+        </div>
+        <div class="footer">
+            <div id="hint-box">
+                <div class="swipe-icon">↑</div>
+                <p id="swipe-text" style="font-weight:900; letter-spacing:2px; margin:0; font-size: 20px;" data-i18n="swipeHint">往上滑動投球</p>
+            </div>
+            <button id="btn-next-throw" class="btn-action">NEXT THROW</button>
+        </div>
+    </div>
+
+    <div id="canvas-wrapper"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import * as CANNON from 'cannon-es';
+
+        window.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('dragstart', e => e.preventDefault());
+        document.addEventListener('selectstart', e => {
+            if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) e.preventDefault();
+        });
+
+        const STORAGE_KEY = 'customBowlingQuestionBank_v1';
+        const LANG_KEY = 'customBowlingLang_v1';
+        const MAX_OPTIONS = 6;
+        const translations = {
+            zh: {
+                loading: 'Loading Game...', language: '語言', lobbyButton: '🏠 回大廳', lobbyTitle: '🎳 自訂題庫保齡球', startGameTitle: '開始遊戲', questionScope: '題目範圍', questionsBeforeBowling: '進入保齡球前需答對', startGame: '開始遊戲', importJson: '匯入 JSON', exportScope: '匯出目前範圍', exportAll: '匯出全部題庫', downloadTemplate: '下載範本', storageHint: '題庫會儲存在同台裝置的瀏覽器中。請定期匯出備份，避免清除瀏覽器資料後消失。', addQuestionTitle: '新增自訂題目', editQuestionTitle: '編輯自訂題目', addModeHint: '目前是新增模式。若要修改舊題目，請按右側題目的「編輯」。', editModeHint: '目前正在編輯舊題目。修改完成請按「更新題目」；若要新增另一題，請按「清空表單」。', folder: '題目資料夾', questionType: '題型', choiceType: '選擇題', tfType: '是非題', listenType: '聽力題', questionText: '題目文字', listenText: '聽力朗讀內容', speechRate: '語速', previewSpeech: '試聽', speechHint: '聽力題會固定使用 en-US 朗讀。', optionsTitle: '選項設定', addOption: '新增選項', saveQuestion: '儲存題目', updateQuestion: '更新題目', clearForm: '清空表單', currentBank: '目前題庫', allQuestions: '全部題庫', emptyBank: '目前沒有題目。請先新增題目，或匯入 JSON 題庫。', edit: '編輯', delete: '刪除', deleteFolder: '刪除資料夾', answer: '答案', questionsCount: '題', optionText: '選項文字', correctAnswer: '正確答案', removeOption: '移除此選項', quizTitle: '答對指定題數後開始保齡球！', chooseAnswer: '請選擇答案。', listenChoose: '請聽題目，然後選擇答案。', listenButton: '播放', correct: '答對了！準備投球！', wrongNew: '答錯了，換一題！', correctMore: '答對了！還差 {left} 題。', quizProgress: '進度：{current} / {total}', totalScore: '總分', throwText: '第 {used} / 2 球', swipeHint: '往上滑動投球', nextThrow: '下一球（剩 {left} 瓶）', returning: '返回答題... {time}', noQuestionsInScope: '這個題目範圍目前沒有題目。', needQuestion: '請輸入題目文字，或改成聽力題並輸入朗讀內容。', needListen: '聽力題請輸入要朗讀的英文。', needOptions: '請至少建立 2 個有效選項。', needCorrect: '請指定一個正確答案。', saved: '題目已儲存。', updated: '題目已更新。', imported: '匯入完成，共匯入 {count} 題。', importFail: '匯入失敗，請確認 JSON 格式。', confirmDeleteQuestion: '確定刪除此題嗎？', confirmDeleteFolder: '確定刪除整個資料夾嗎？', usedFallback: '自訂題目', optionFallback: '選項', noSpeechSupport: '這個瀏覽器不支援語音朗讀。'
+            },
+            en: {
+                loading: 'Loading Game...', language: 'Language', lobbyButton: '🏠 Lobby', lobbyTitle: '🎳 Custom Quiz Bowling', startGameTitle: 'Start Game', questionScope: 'Question Set', questionsBeforeBowling: 'Correct answers before bowling', startGame: 'Start Game', importJson: 'Import JSON', exportScope: 'Export Current Set', exportAll: 'Export All', downloadTemplate: 'Download Template', storageHint: 'The question bank is saved in this browser on this device. Export a backup regularly.', addQuestionTitle: 'Add Question', editQuestionTitle: 'Edit Question', addModeHint: 'Add mode. To edit an old question, press “Edit” on the right.', editModeHint: 'Editing mode. Press “Update Question” when done, or “Clear Form” to add a new question.', folder: 'Folder', questionType: 'Type', choiceType: 'Multiple Choice', tfType: 'True / False', listenType: 'Listening', questionText: 'Question Text', listenText: 'Listening Text', speechRate: 'Speech Rate', previewSpeech: 'Preview', speechHint: 'Listening questions use en-US voice.', optionsTitle: 'Options', addOption: 'Add Option', saveQuestion: 'Save Question', updateQuestion: 'Update Question', clearForm: 'Clear Form', currentBank: 'Question Bank', allQuestions: 'All Questions', emptyBank: 'No questions yet. Add a question or import a JSON file.', edit: 'Edit', delete: 'Delete', deleteFolder: 'Delete Folder', answer: 'Answer', questionsCount: 'questions', optionText: 'Option Text', correctAnswer: 'Correct Answer', removeOption: 'Remove Option', quizTitle: 'Answer the required questions to bowl!', chooseAnswer: 'Choose the answer.', listenChoose: 'Listen. Then choose.', listenButton: 'Listen', correct: 'Correct! Get ready to bowl!', wrongNew: 'Try again! New question.', correctMore: 'Correct! {left} more.', quizProgress: 'Progress: {current} / {total}', totalScore: 'Total Score', throwText: 'Throw {used} / 2', swipeHint: 'SWIPE UP TO BOWL', nextThrow: 'NEXT THROW ({left} LEFT)', returning: 'Returning... {time}', noQuestionsInScope: 'This question set has no questions.', needQuestion: 'Please enter question text, or use a listening question with listening text.', needListen: 'Please enter the English listening text.', needOptions: 'Please create at least 2 valid options.', needCorrect: 'Please choose one correct answer.', saved: 'Question saved.', updated: 'Question updated.', imported: 'Import complete. {count} questions imported.', importFail: 'Import failed. Please check the JSON format.', confirmDeleteQuestion: 'Delete this question?', confirmDeleteFolder: 'Delete this whole folder?', usedFallback: 'Custom Questions', optionFallback: 'Option', noSpeechSupport: 'This browser does not support speech.'
+            }
+        };
+
+        let currentLang = localStorage.getItem(LANG_KEY) || 'zh';
+        let questionBank = loadBank();
+        let activeQuestions = [];
+        let activeScopeName = '';
+        let quizQueue = [];
+        let currentQuestion = null;
+        let questionsBeforeBowling = 1;
+        let correctAnswersBeforeBowling = 0;
+        let editingRef = null;
+        let editorOptions = [];
+
+        let throwsUsed = 0;
+        let totalScore = 0;
+        let speechSynth = window.speechSynthesis;
+        let scene, camera, renderer, world, audioCtx;
+        let ballBody, ballMesh, pins = [];
+        let isMoving = false;
+        let startY = 0, startX = 0, startTime = 0;
+        let gameStarted = false;
+        let evaluatingThrow = false;
+        let autoReturnInterval = null;
+        let throwEvaluationToken = 0;
+
+        const PIN_SCALE = 1.6;
+        const PIN_HEIGHT = 1.4 * PIN_SCALE;
+        const BALL_RADIUS = 0.5;
+
+        const languageSelect = document.getElementById('language-select');
+        const globalLobbyBtn = document.getElementById('global-lobby-btn');
+        const scopeSelect = document.getElementById('scope-select');
+        const importFile = document.getElementById('import-file');
+        const folderInput = document.getElementById('folder-input');
+        const questionType = document.getElementById('question-type');
+        const questionText = document.getElementById('question-text');
+        const listenSettings = document.getElementById('listen-settings');
+        const listenText = document.getElementById('listen-text');
+        const speechRate = document.getElementById('speech-rate');
+        const speechRateValue = document.getElementById('speech-rate-value');
+        const editorHeading = document.getElementById('editor-heading');
+        const editorStatus = document.getElementById('editor-status');
+        const optionsEditor = document.getElementById('options-editor');
+        const addOptionBtn = document.getElementById('add-option-btn');
+        const saveQuestionBtn = document.getElementById('save-question-btn');
+        const questionList = document.getElementById('question-list');
+        const quizQuestion = document.getElementById('quiz-question');
+        const quizFeedback = document.getElementById('quiz-feedback');
+        const optionsGrid = document.getElementById('options-grid');
+        const listenBtn = document.getElementById('btn-listen');
+        const countdownTimer = document.getElementById('countdown-timer');
+        const nextThrowBtn = document.getElementById('btn-next-throw');
+        const throwIndicator = document.getElementById('throw-indicator');
+        const scoreVal = document.getElementById('score-val');
+        const questionsBeforeBowlingSelect = document.getElementById('questions-before-bowling');
+        const quizProgress = document.getElementById('quiz-progress');
+
+        init();
+
+        function t(key, vars = {}) {
+            let text = translations[currentLang]?.[key] || translations.en[key] || key;
+            Object.entries(vars).forEach(([k, v]) => text = text.replace(`{${k}}`, v));
+            return text;
+        }
+
+        function applyLanguage() {
+            document.documentElement.lang = currentLang === 'zh' ? 'zh-Hant' : 'en';
+            languageSelect.value = currentLang;
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.dataset.i18n;
+                if (key) el.textContent = t(key);
+            });
+            document.querySelectorAll('[data-i18n-option]').forEach(el => {
+                const key = el.dataset.i18nOption;
+                if (key) el.textContent = t(key);
+            });
+            updateQuestionsBeforeBowlingOptions();
+            updateQuizProgress();
+            questionText.placeholder = currentLang === 'zh' ? '輸入題目內容，例如：What color is it?' : 'Enter the question, e.g. What color is it?';
+            listenText.placeholder = currentLang === 'zh' ? '輸入要朗讀的英文，例如：I see a big cat.' : 'Enter English text, e.g. I see a big cat.';
+            folderInput.placeholder = currentLang === 'zh' ? '例如：Unit 1' : 'e.g. Unit 1';
+            updateEditorModeUI();
+            renderOptionsEditor();
+            renderLobby();
+            updateBowlingUI();
+            if (currentQuestion) updateQuizLanguageOnly();
+        }
+
+        function updateQuestionsBeforeBowlingOptions() {
+            if (!questionsBeforeBowlingSelect) return;
+            const selected = questionsBeforeBowlingSelect.value || '1';
+            Array.from(questionsBeforeBowlingSelect.options).forEach(option => {
+                option.textContent = currentLang === 'zh'
+                    ? `${option.value} 題`
+                    : `${option.value} question${option.value === '1' ? '' : 's'}`;
+            });
+            questionsBeforeBowlingSelect.value = selected;
+        }
+
+        function updateQuizProgress() {
+            if (!quizProgress) return;
+            quizProgress.textContent = t('quizProgress', {
+                current: correctAnswersBeforeBowling,
+                total: questionsBeforeBowling
+            });
+        }
+
+        function init() {
+            languageSelect.value = currentLang;
+            languageSelect.addEventListener('change', () => {
+                currentLang = languageSelect.value;
+                localStorage.setItem(LANG_KEY, currentLang);
+                applyLanguage();
+            });
+            globalLobbyBtn.addEventListener('click', returnToLobby);
+            bindLobbyEvents();
+            resetEditor('choice');
+            renderLobby();
+            applyLanguage();
+            init3DEngine();
+            setTimeout(() => document.getElementById('loader').classList.add('fade-out'), 1200);
+        }
+
+        function emptyBank() { return { app: 'custom-bowling-quiz', version: 1, folders: [] }; }
+        function uid(prefix = 'id') { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`; }
+        function loadBank() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                return raw ? normalizeBank(JSON.parse(raw)) : emptyBank();
+            } catch (err) {
+                console.warn(err);
+                return emptyBank();
+            }
+        }
+        function saveBank() {
+            questionBank.app = 'custom-bowling-quiz';
+            questionBank.version = 1;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(questionBank));
+        }
+        function normalizeBank(data) {
+            const bank = emptyBank();
+            let folders = [];
+            if (Array.isArray(data?.folders)) folders = data.folders;
+            else if (Array.isArray(data?.questions)) folders = [{ name: data.name || 'Unit 1', questions: data.questions }];
+            folders.forEach(folder => {
+                const name = String(folder.name || folder.folder || 'Unit 1').trim() || 'Unit 1';
+                const questions = (folder.questions || []).map(normalizeQuestion).filter(Boolean);
+                if (questions.length) bank.folders.push({ id: uid('folder'), name, questions });
+            });
+            return bank;
+        }
+        function normalizeQuestion(q) {
+            if (!q || typeof q !== 'object') return null;
+            const rawType = String(q.type || q.questionType || 'choice').toLowerCase();
+            const type = ['listen', 'listening', 'audio'].includes(rawType) ? 'listen' : (['tf', 'truefalse', 'true-false'].includes(rawType) ? 'tf' : 'choice');
+            const qt = String(q.questionText ?? q.question ?? q.text ?? '').trim();
+            const lt = String(q.listenText ?? q.listeningText ?? q.speechText ?? '').trim();
+            const rate = clampRate(q.speechRate ?? q.rate ?? 0.85);
+            let options = Array.isArray(q.options) ? q.options : [];
+            if (!options.length && type === 'tf') {
+                const ans = String(q.answer ?? 'true').toLowerCase();
+                options = [
+                    { text: currentLang === 'zh' ? '是' : 'True', isCorrect: ['true', '是', '對', 'yes'].includes(ans) },
+                    { text: currentLang === 'zh' ? '非' : 'False', isCorrect: ['false', '非', '錯', 'no'].includes(ans) }
+                ];
+            }
+            const correctIndex = Number.isInteger(q.correctIndex) ? q.correctIndex : -1;
+            const correctAnswer = q.answer ?? q.correctAnswer;
+            options = options.map((opt, index) => {
+                if (typeof opt === 'string') opt = { text: opt };
+                const text = String(opt.text ?? opt.label ?? opt.option ?? '').trim();
+                const isCorrect = Boolean(opt.isCorrect ?? opt.correct ?? false)
+                    || index === correctIndex
+                    || (correctAnswer !== undefined && String(correctAnswer).trim() === text && text !== '');
+                return { id: uid('opt'), text, isCorrect };
+            }).filter(opt => opt.text);
+            if (type === 'listen' && !lt) return null;
+            if (type !== 'listen' && !qt) return null;
+            if (options.length < 2 || !options.some(o => o.isCorrect)) return null;
+            const question = { id: uid('q'), type, questionText: qt, options };
+            if (type === 'listen') {
+                question.listenText = lt;
+                question.speechRate = rate;
+            }
+            return question;
+        }
+        function findOrCreateFolder(name) {
+            const folderName = String(name || 'Unit 1').trim() || 'Unit 1';
+            let folder = questionBank.folders.find(f => f.name === folderName);
+            if (!folder) {
+                folder = { id: uid('folder'), name: folderName, questions: [] };
+                questionBank.folders.push(folder);
+            }
+            return folder;
+        }
+        function getAllQuestions() { return questionBank.folders.flatMap(f => f.questions.map(q => ({ ...q, folderName: f.name }))); }
+        function getQuestionsByScope(value) {
+            if (value === '__all__') return getAllQuestions();
+            const folder = questionBank.folders.find(f => f.id === value);
+            return folder ? folder.questions.map(q => ({ ...q, folderName: folder.name })) : [];
+        }
+
+        function bindLobbyEvents() {
+            document.getElementById('btn-start-game').addEventListener('click', () => {
+                const questions = getQuestionsByScope(scopeSelect.value);
+                if (!questions.length) {
+                    alert(t('noQuestionsInScope'));
+                    return;
+                }
+                activeQuestions = questions;
+                activeScopeName = scopeSelect.options[scopeSelect.selectedIndex]?.textContent || t('usedFallback');
+                questionsBeforeBowling = Math.max(1, Math.min(5, Number(questionsBeforeBowlingSelect?.value) || 1));
+                correctAnswersBeforeBowling = 0;
+                quizQueue = [];
+                gameStarted = true;
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                try { speechSynth?.speak(new SpeechSynthesisUtterance('')); } catch (_) {}
+                startQuiz();
+            });
+            document.getElementById('import-json-btn').addEventListener('click', () => importFile.click());
+            importFile.addEventListener('change', importJSONFiles);
+            document.getElementById('export-scope-btn').addEventListener('click', exportScope);
+            document.getElementById('export-all-btn').addEventListener('click', () => downloadJSON(questionBank, 'bowling_all_questions.json'));
+            document.getElementById('download-template-btn').addEventListener('click', downloadTemplate);
+            questionType.addEventListener('change', handleTypeChange);
+            speechRate.addEventListener('input', () => speechRateValue.textContent = `${Number(speechRate.value).toFixed(2)}x`);
+            document.getElementById('preview-speech-btn').addEventListener('click', () => {
+                if (!listenText.value.trim()) return alert(t('needListen'));
+                speakEnUS(listenText.value.trim(), clampRate(speechRate.value));
+            });
+            addOptionBtn.addEventListener('click', () => {
+                if (editorOptions.length >= MAX_OPTIONS) return;
+                editorOptions.push({ id: uid('opt'), text: '', isCorrect: false });
+                renderOptionsEditor();
+            });
+            saveQuestionBtn.addEventListener('click', saveQuestionFromEditor);
+            document.getElementById('reset-editor-btn').addEventListener('click', () => resetEditor('choice'));
+            listenBtn.addEventListener('click', () => {
+                if (currentQuestion?.type === 'listen') speakEnUS(currentQuestion.listenText, clampRate(currentQuestion.speechRate));
+            });
+        }
+
+        function resetEditor(type = 'choice') {
+            editingRef = null;
+            questionType.value = type;
+            questionText.value = '';
+            listenText.value = '';
+            speechRate.value = '0.85';
+            speechRateValue.textContent = '0.85x';
+            editorOptions = type === 'tf'
+                ? [
+                    { id: uid('opt'), text: currentLang === 'zh' ? '是' : 'True', isCorrect: true },
+                    { id: uid('opt'), text: currentLang === 'zh' ? '非' : 'False', isCorrect: false }
+                  ]
+                : [
+                    { id: uid('opt'), text: '', isCorrect: true },
+                    { id: uid('opt'), text: '', isCorrect: false },
+                    { id: uid('opt'), text: '', isCorrect: false },
+                    { id: uid('opt'), text: '', isCorrect: false }
+                  ];
+            updateTypeUI();
+            updateEditorModeUI();
+            renderOptionsEditor();
+            renderQuestionList();
+        }
+        function updateTypeUI() {
+            listenSettings.style.display = questionType.value === 'listen' ? 'block' : 'none';
+            addOptionBtn.style.display = questionType.value === 'tf' ? 'none' : 'inline-block';
+        }
+        function updateEditorModeUI() {
+            if (editingRef) {
+                editorHeading.textContent = t('editQuestionTitle');
+                editorStatus.textContent = t('editModeHint');
+                editorStatus.classList.remove('adding');
+                saveQuestionBtn.textContent = t('updateQuestion');
+            } else {
+                editorHeading.textContent = t('addQuestionTitle');
+                editorStatus.textContent = t('addModeHint');
+                editorStatus.classList.add('adding');
+                saveQuestionBtn.textContent = t('saveQuestion');
+            }
+        }
+        function handleTypeChange() {
+            updateTypeUI();
+            if (questionType.value === 'tf') {
+                editorOptions = [
+                    { id: uid('opt'), text: currentLang === 'zh' ? '是' : 'True', isCorrect: true },
+                    { id: uid('opt'), text: currentLang === 'zh' ? '非' : 'False', isCorrect: false }
+                ];
+            } else if (editorOptions.length < 2) {
+                editorOptions = [
+                    { id: uid('opt'), text: '', isCorrect: true },
+                    { id: uid('opt'), text: '', isCorrect: false },
+                    { id: uid('opt'), text: '', isCorrect: false },
+                    { id: uid('opt'), text: '', isCorrect: false }
+                ];
+            }
+            renderOptionsEditor();
+        }
+        function renderOptionsEditor() {
+            if (!optionsEditor) return;
+            const isTF = questionType.value === 'tf';
+            if (addOptionBtn) addOptionBtn.style.display = isTF ? 'none' : 'inline-block';
+            optionsEditor.innerHTML = '';
+            editorOptions.forEach((opt, index) => {
+                const card = document.createElement('div');
+                card.className = 'option-editor-card';
+                const top = document.createElement('div');
+                top.className = 'option-top';
+                const label = document.createElement('label');
+                label.innerHTML = `<input type="radio" name="correct-option" ${opt.isCorrect ? 'checked' : ''}> ${t('correctAnswer')}`;
+                label.querySelector('input').addEventListener('change', () => {
+                    editorOptions.forEach((o, i) => o.isCorrect = i === index);
+                    renderOptionsEditor();
+                });
+                top.appendChild(label);
+                if (!isTF && editorOptions.length > 2) {
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn btn-red';
+                    remove.textContent = t('removeOption');
+                    remove.addEventListener('click', () => {
+                        editorOptions.splice(index, 1);
+                        if (!editorOptions.some(o => o.isCorrect)) editorOptions[0].isCorrect = true;
+                        renderOptionsEditor();
+                    });
+                    top.appendChild(remove);
+                }
+                card.appendChild(top);
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.value = opt.text;
+                input.placeholder = `${t('optionText')} ${index + 1}`;
+                input.addEventListener('input', () => editorOptions[index].text = input.value);
+                card.appendChild(input);
+                optionsEditor.appendChild(card);
+            });
+        }
+        function saveQuestionFromEditor() {
+            const type = questionType.value;
+            const qText = questionText.value.trim();
+            const lText = listenText.value.trim();
+            const options = editorOptions.map(o => ({ id: uid('opt'), text: o.text.trim(), isCorrect: Boolean(o.isCorrect) })).filter(o => o.text);
+            if (type === 'listen' && !lText) return alert(t('needListen'));
+            if (type !== 'listen' && !qText) return alert(t('needQuestion'));
+            if (options.length < 2) return alert(t('needOptions'));
+            if (!options.some(o => o.isCorrect)) return alert(t('needCorrect'));
+            const payload = { id: editingRef?.questionId || uid('q'), type, questionText: qText, options };
+            if (type === 'listen') {
+                payload.listenText = lText;
+                payload.speechRate = clampRate(speechRate.value);
+            }
+            const targetFolder = findOrCreateFolder(folderInput.value.trim() || 'Unit 1');
+            if (editingRef) {
+                const oldFolder = questionBank.folders.find(f => f.id === editingRef.folderId);
+                const oldIndex = oldFolder ? oldFolder.questions.findIndex(q => q.id === editingRef.questionId) : -1;
+                if (oldFolder && oldIndex >= 0 && oldFolder.id === targetFolder.id) {
+                    targetFolder.questions[oldIndex] = payload;
+                } else {
+                    targetFolder.questions.push(payload);
+                    if (oldFolder && oldIndex >= 0) oldFolder.questions.splice(oldIndex, 1);
+                    questionBank.folders = questionBank.folders.filter(f => f.questions.length > 0);
+                }
+                saveBank();
+                renderLobby();
+                resetEditor(type);
+                alert(t('updated'));
+            } else {
+                targetFolder.questions.push(payload);
+                saveBank();
+                renderLobby();
+                resetEditor(type);
+                alert(t('saved'));
+            }
+        }
+        function startEditQuestion(folderId, questionId) {
+            const folder = questionBank.folders.find(f => f.id === folderId);
+            const q = folder?.questions.find(item => item.id === questionId);
+            if (!folder || !q) return;
+            editingRef = { folderId, questionId };
+            folderInput.value = folder.name;
+            questionType.value = q.type;
+            questionText.value = q.questionText || '';
+            listenText.value = q.listenText || '';
+            speechRate.value = String(clampRate(q.speechRate ?? 0.85));
+            speechRateValue.textContent = `${Number(speechRate.value).toFixed(2)}x`;
+            editorOptions = q.options.map(o => ({ id: o.id || uid('opt'), text: o.text || '', isCorrect: Boolean(o.isCorrect) }));
+            if (!editorOptions.some(o => o.isCorrect)) editorOptions[0].isCorrect = true;
+            updateTypeUI();
+            updateEditorModeUI();
+            renderOptionsEditor();
+            renderQuestionList();
+            editorHeading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function renderLobby() {
+            const previous = scopeSelect.value;
+            scopeSelect.innerHTML = '';
+            const all = document.createElement('option');
+            all.value = '__all__';
+            all.textContent = `${t('allQuestions')}（${getAllQuestions().length} ${t('questionsCount')}）`;
+            scopeSelect.appendChild(all);
+            questionBank.folders.forEach(folder => {
+                const option = document.createElement('option');
+                option.value = folder.id;
+                option.textContent = `${folder.name}（${folder.questions.length} ${t('questionsCount')}）`;
+                scopeSelect.appendChild(option);
+            });
+            if ([...scopeSelect.options].some(o => o.value === previous)) scopeSelect.value = previous;
+            renderQuestionList();
+        }
+        function renderQuestionList() {
+            if (!questionList) return;
+            if (!questionBank.folders.length) {
+                questionList.innerHTML = `<div class="empty-state">${t('emptyBank')}</div>`;
+                return;
+            }
+            questionList.innerHTML = '';
+            questionBank.folders.forEach(folder => {
+                const fCard = document.createElement('div');
+                fCard.className = 'folder-card';
+                const head = document.createElement('div');
+                head.className = 'folder-head';
+                head.innerHTML = `<h3>${escapeHTML(folder.name)} <span class="tag">${folder.questions.length} ${t('questionsCount')}</span></h3>`;
+                const delFolder = document.createElement('button');
+                delFolder.className = 'btn btn-red';
+                delFolder.textContent = t('deleteFolder');
+                delFolder.addEventListener('click', () => deleteFolder(folder.id));
+                head.appendChild(delFolder);
+                fCard.appendChild(head);
+                folder.questions.forEach((q, i) => {
+                    const qCard = document.createElement('div');
+                    qCard.className = 'q-card';
+                    const typeLabel = q.type === 'listen' ? t('listenType') : (q.type === 'tf' ? t('tfType') : t('choiceType'));
+                    const answer = q.options.filter(o => o.isCorrect).map(o => o.text).join('、');
+                    qCard.innerHTML = `<div class="q-title">${i + 1}. ${escapeHTML(q.questionText || q.listenText || t('usedFallback'))}</div><div><span class="tag">${typeLabel}</span> <strong>${t('answer')}：</strong>${escapeHTML(answer)}</div>`;
+                    const actions = document.createElement('div');
+                    actions.className = 'q-actions';
+                    const editBtn = document.createElement('button');
+                    editBtn.className = 'btn btn-blue';
+                    editBtn.textContent = t('edit');
+                    editBtn.addEventListener('click', () => startEditQuestion(folder.id, q.id));
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'btn btn-red';
+                    delBtn.textContent = t('delete');
+                    delBtn.addEventListener('click', () => deleteQuestion(folder.id, q.id));
+                    actions.appendChild(editBtn);
+                    actions.appendChild(delBtn);
+                    qCard.appendChild(actions);
+                    fCard.appendChild(qCard);
+                });
+                questionList.appendChild(fCard);
+            });
+        }
+        function deleteQuestion(folderId, questionId) {
+            if (!confirm(t('confirmDeleteQuestion'))) return;
+            const folder = questionBank.folders.find(f => f.id === folderId);
+            if (!folder) return;
+            folder.questions = folder.questions.filter(q => q.id !== questionId);
+            questionBank.folders = questionBank.folders.filter(f => f.questions.length > 0);
+            if (editingRef?.questionId === questionId) resetEditor('choice');
+            saveBank();
+            renderLobby();
+        }
+        function deleteFolder(folderId) {
+            if (!confirm(t('confirmDeleteFolder'))) return;
+            questionBank.folders = questionBank.folders.filter(f => f.id !== folderId);
+            if (editingRef?.folderId === folderId) resetEditor('choice');
+            saveBank();
+            renderLobby();
+        }
+        async function importJSONFiles() {
+            const files = Array.from(importFile.files || []);
+            let count = 0;
+            for (const file of files) {
+                try {
+                    const data = normalizeBank(JSON.parse(await file.text()));
+                    data.folders.forEach(folder => {
+                        const target = findOrCreateFolder(folder.name);
+                        folder.questions.forEach(q => {
+                            target.questions.push({ ...q, id: uid('q'), options: q.options.map(o => ({ ...o, id: uid('opt') })) });
+                            count++;
+                        });
+                    });
+                } catch (err) {
+                    console.error(err);
+                    alert(t('importFail'));
+                }
+            }
+            if (count) {
+                saveBank();
+                renderLobby();
+                alert(t('imported', { count }));
+            }
+            importFile.value = '';
+        }
+        function exportScope() {
+            if (scopeSelect.value === '__all__') return downloadJSON(questionBank, 'bowling_all_questions.json');
+            const folder = questionBank.folders.find(f => f.id === scopeSelect.value);
+            if (!folder) return alert(t('noQuestionsInScope'));
+            downloadJSON({ app: 'custom-bowling-quiz', version: 1, folders: [folder] }, `bowling_${safeFileName(folder.name)}.json`);
+        }
+        function downloadTemplate() {
+            downloadJSON({
+                app: 'custom-bowling-quiz',
+                version: 1,
+                folders: [{
+                    name: 'Unit 1',
+                    questions: [{
+                        type: 'listen',
+                        questionText: 'Listen and choose.',
+                        listenText: 'I see a big cat.',
+                        speechRate: 0.85,
+                        options: [
+                            { text: 'cat', isCorrect: true },
+                            { text: 'dog', isCorrect: false },
+                            { text: 'fish', isCorrect: false },
+                            { text: 'bird', isCorrect: false }
+                        ]
+                    }]
+                }]
+            }, 'bowling_question_template.json');
+        }
+        function downloadJSON(data, filename) {
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+        function safeFileName(name) { return String(name).replace(/[\\/:*?"<>|]/g, '_'); }
+        function escapeHTML(str) { return String(str ?? '').replace(/[&<>'"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch])); }
+        function clampRate(value) { const n = Number(value); return Number.isFinite(n) ? Math.max(0.5, Math.min(1.5, n)) : 0.85; }
+
+        function startQuiz() {
+            switchScreen('quiz-screen');
+            generateQuestion();
+        }
+        function nextQuestion(excludeId = null) {
+            if (!activeQuestions.length) return null;
+            if (activeQuestions.length === 1) return activeQuestions[0];
+            if (!quizQueue.length) quizQueue = shuffle(activeQuestions);
+            let idx = quizQueue.findIndex(q => q.id !== excludeId);
+            if (idx < 0) {
+                quizQueue = shuffle(activeQuestions.filter(q => q.id !== excludeId));
+                idx = 0;
+            }
+            return quizQueue.splice(idx, 1)[0] || activeQuestions[0];
+        }
+        function generateQuestion(excludeId = null) {
+            currentQuestion = nextQuestion(excludeId);
+            if (!currentQuestion) return switchScreen('lobby-screen');
+            if (speechSynth?.speaking) speechSynth.cancel();
+            const isListen = currentQuestion.type === 'listen';
+            quizQuestion.textContent = isListen ? (currentQuestion.questionText || t('listenChoose')) : currentQuestion.questionText;
+            updateQuizProgress();
+            quizFeedback.textContent = isListen ? t('listenChoose') : t('chooseAnswer');
+            quizFeedback.style.color = 'var(--text)';
+            listenBtn.style.display = isListen ? 'inline-block' : 'none';
+            optionsGrid.style.pointerEvents = 'auto';
+            optionsGrid.innerHTML = '';
+            shuffle(currentQuestion.options).forEach(option => {
+                const btn = document.createElement('button');
+                btn.className = 'option-btn';
+                btn.textContent = option.text || t('optionFallback');
+                btn.addEventListener('click', () => checkAnswer(option, btn));
+                optionsGrid.appendChild(btn);
+            });
+            if (isListen) setTimeout(() => speakEnUS(currentQuestion.listenText, clampRate(currentQuestion.speechRate)), 350);
+        }
+        function updateQuizLanguageOnly() {
+            if (!currentQuestion) return;
+            const isListen = currentQuestion.type === 'listen';
+            updateQuizProgress();
+            if (quizFeedback && !quizFeedback.classList.contains('locked')) quizFeedback.textContent = isListen ? t('listenChoose') : t('chooseAnswer');
+        }
+        function checkAnswer(option, btn) {
+            optionsGrid.style.pointerEvents = 'none';
+            document.querySelectorAll('.option-btn').forEach(b => b.disabled = true);
+            if (speechSynth?.speaking) speechSynth.cancel();
+            if (option.isCorrect) {
+                correctAnswersBeforeBowling++;
+                updateQuizProgress();
+                btn.classList.add('correct');
+                quizFeedback.style.color = 'var(--success)';
+                playClickSound(true);
+                const oldId = currentQuestion?.id || null;
+                if (correctAnswersBeforeBowling >= questionsBeforeBowling) {
+                    quizFeedback.textContent = t('correct');
+                    setTimeout(startBowlingRound, 650);
+                } else {
+                    quizFeedback.textContent = t('correctMore', { left: questionsBeforeBowling - correctAnswersBeforeBowling });
+                    setTimeout(() => generateQuestion(oldId), 850);
+                }
+            } else {
+                btn.classList.add('wrong');
+                quizFeedback.textContent = t('wrongNew');
+                quizFeedback.style.color = 'var(--danger)';
+                playClickSound(false);
+                const oldId = currentQuestion?.id || null;
+                setTimeout(() => generateQuestion(oldId), 900);
+            }
+        }
+        function shuffle(array) {
+            const cloned = [...array];
+            for (let i = cloned.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [cloned[i], cloned[j]] = [cloned[j], cloned[i]];
+            }
+            return cloned;
+        }
+        function speakEnUS(text, rate = 0.85) {
+            if (!('speechSynthesis' in window)) return alert(t('noSpeechSupport'));
+            const speechText = String(text || '').trim();
+            if (!speechText) return;
+            speechSynth.cancel();
+            const utterance = new SpeechSynthesisUtterance(speechText);
+            utterance.lang = 'en-US';
+            utterance.rate = clampRate(rate);
+            speechSynth.speak(utterance);
+        }
+        function switchScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            if (screenId) document.getElementById(screenId).classList.add('active');
+            if (globalLobbyBtn) {
+                globalLobbyBtn.style.display = screenId && screenId !== 'lobby-screen' ? 'inline-flex' : 'none';
+            }
+        }
+
+        function startBowlingRound() {
+            correctAnswersBeforeBowling = 0;
+            switchScreen('bowling-ui');
+            throwsUsed = 0;
+            totalScore = 0;
+            evaluatingThrow = false;
+            countdownTimer.style.display = 'none';
+            nextThrowBtn.style.display = 'none';
+            updateBowlingUI();
+            resetFullGame();
+        }
+        function returnToQuiz() {
+            if (!gameStarted) return;
+            switchScreen('quiz-screen');
+            generateQuestion();
+        }
+        function returnToLobby() {
+            gameStarted = false;
+            isMoving = false;
+            evaluatingThrow = false;
+            throwEvaluationToken++;
+            if (autoReturnInterval) {
+                clearInterval(autoReturnInterval);
+                autoReturnInterval = null;
+            }
+            try { speechSynth?.cancel(); } catch (_) {}
+            countdownTimer.style.display = 'none';
+            nextThrowBtn.style.display = 'none';
+            document.getElementById('hint-box').style.display = 'block';
+            if (ballBody) {
+                resetBallPos();
+            }
+            correctAnswersBeforeBowling = 0;
+            updateQuizProgress();
+            renderLobby();
+            switchScreen('lobby-screen');
+        }
+        function updateBowlingUI() {
+            if (throwIndicator) throwIndicator.textContent = t('throwText', { used: throwsUsed });
+            if (scoreVal) scoreVal.textContent = totalScore;
+        }
+        function playClickSound(ok) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = ok ? 'sine' : 'sawtooth';
+            osc.frequency.setValueAtTime(ok ? 800 : 150, audioCtx.currentTime);
+            if (ok) osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.12);
+            gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.18);
+            osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.18);
+        }
+
+        function init3DEngine() {
+            world = new CANNON.World();
+            world.gravity.set(0, -9.82, 0);
+            world.allowSleep = true;
+            world.solver.iterations = 35;
+            world.solver.tolerance = 0.001;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+            scene.fog = new THREE.Fog(0x1a1a2e, 15, 80);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            adjustCamera();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('canvas-wrapper').appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+            const spot = new THREE.SpotLight(0xffffff, 150);
+            spot.position.set(0, 20, 15);
+            spot.angle = Math.PI / 6;
+            spot.castShadow = true;
+            scene.add(spot);
+
+            createAlleyEnvironment();
+            createBall();
+            createRealisticPins();
+
+            window.addEventListener('resize', onResize);
+            const canvasWrapper = document.getElementById('canvas-wrapper');
+            canvasWrapper.addEventListener('pointerdown', e => {
+                if (document.getElementById('bowling-ui').classList.contains('active')) startSwipe(e);
+            });
+            window.addEventListener('pointerup', endSwipe);
+            nextThrowBtn.addEventListener('click', setupNextThrow);
+            animate();
+        }
+        function adjustCamera() {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.position.set(0, aspect < 1 ? 8 : 6, aspect < 1 ? 16 : 13);
+            camera.lookAt(0, 1, -12);
+        }
+        function createAlleyEnvironment() {
+            const laneGeo = new THREE.BoxGeometry(6, 0.5, 60);
+            const laneMat = new THREE.MeshStandardMaterial({ color: 0x111122, roughness: 0.05, metalness: 0.6 });
+            const lane = new THREE.Mesh(laneGeo, laneMat);
+            lane.position.z = -15;
+            lane.receiveShadow = true;
+            scene.add(lane);
+
+            const floorBody = new CANNON.Body({ mass: 0 });
+            floorBody.addShape(new CANNON.Box(new CANNON.Vec3(10, 1, 40)));
+            floorBody.position.set(0, -1, -15);
+            world.addBody(floorBody);
+
+            for (let i = 0; i < 5; i++) {
+                const lightBar = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+                lightBar.position.set(0, 11.9, -i * 12);
+                scene.add(lightBar);
+            }
+        }
+        function createBall() {
+            const ballGeo = new THREE.SphereGeometry(BALL_RADIUS, 32, 32);
+            const ballMat = new THREE.MeshStandardMaterial({ color: 0x00a8ff, metalness: 0.9, roughness: 0.1, emissive: 0x003366, emissiveIntensity: 0.2 });
+            ballMesh = new THREE.Mesh(ballGeo, ballMat);
+            ballMesh.castShadow = true;
+            scene.add(ballMesh);
+            ballBody = new CANNON.Body({ mass: 6, shape: new CANNON.Sphere(BALL_RADIUS) });
+            resetBallPos();
+            world.addBody(ballBody);
+        }
+        function createPinTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 256);
+            ctx.fillStyle = '#ff1744'; ctx.fillRect(0, 45, 128, 30); ctx.fillRect(0, 85, 128, 12);
+            return new THREE.CanvasTexture(canvas);
+        }
+        function createRealisticPins() {
+            const points = [new THREE.Vector2(0,0), new THREE.Vector2(0.2,0), new THREE.Vector2(0.25,0.05), new THREE.Vector2(0.38,0.3), new THREE.Vector2(0.25,0.6), new THREE.Vector2(0.12,0.9), new THREE.Vector2(0.12,1.0), new THREE.Vector2(0.22,1.2), new THREE.Vector2(0.15,1.35), new THREE.Vector2(0,1.4)];
+            const pinGeo = new THREE.LatheGeometry(points, 24);
+            pinGeo.scale(PIN_SCALE, PIN_SCALE, PIN_SCALE);
+            const pinMat = new THREE.MeshStandardMaterial({ map: createPinTexture(), roughness: 0.2 });
+            const rows = 4, spacing = 1.4;
+            for (let i = 0; i < rows; i++) {
+                for (let j = 0; j <= i; j++) {
+                    const x = (j - i / 2) * spacing;
+                    const z = -28 - i * spacing;
+                    const mesh = new THREE.Mesh(pinGeo, pinMat);
+                    mesh.castShadow = true;
+                    scene.add(mesh);
+                    const body = new CANNON.Body({
+                        mass: 1.5,
+                        shape: new CANNON.Cylinder(0.15 * PIN_SCALE, 0.25 * PIN_SCALE, PIN_HEIGHT, 12),
+                        allowSleep: true,
+                        sleepSpeedLimit: 0.08,
+                        sleepTimeLimit: 0.18
+                    });
+                    body.position.set(x, PIN_HEIGHT / 2, z);
+                    body.addEventListener('collide', e => {
+                        const relVel = e.contact.getImpactVelocityAlongNormal();
+                        if (relVel > 1.5) playDynamicCollisionSound(relVel);
+                    });
+                    world.addBody(body);
+                    body.sleep();
+                    pins.push({ mesh, body, knocked: false, startPos: [x, PIN_HEIGHT / 2, z], knockFrames: 0 });
+                }
+            }
+        }
+        function playDynamicCollisionSound(v) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const intensity = Math.min(v / 20, 1.0);
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'triangle'; osc.frequency.setValueAtTime(150 + Math.random() * 50, now);
+            g.gain.setValueAtTime(0.4 * intensity, now);
+            g.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(); osc.stop(now + 0.2);
+        }
+        function resetFullGame() {
+            pins.forEach(p => {
+                p.knocked = false;
+                p.knockFrames = 0;
+                p.mesh.visible = true;
+                p.body.wakeUp();
+                p.body.velocity.set(0, 0, 0);
+                p.body.angularVelocity.set(0, 0, 0);
+                p.body.vlambda.set(0, 0, 0);
+                p.body.wlambda.set(0, 0, 0);
+                p.body.position.set(p.startPos[0], p.startPos[1], p.startPos[2]);
+                p.body.quaternion.set(0, 0, 0, 1);
+                p.body.sleep();
+            });
+            setupNextThrow();
+        }
+        function setupNextThrow() {
+            resetBallPos();
+            isMoving = false;
+            evaluatingThrow = false;
+            nextThrowBtn.style.display = 'none';
+            document.getElementById('hint-box').style.display = 'block';
+        }
+        function resetBallPos() {
+            ballBody.wakeUp();
+            ballBody.position.set(0, BALL_RADIUS + 0.05, 5);
+            ballBody.velocity.set(0, 0, 0);
+            ballBody.angularVelocity.set(0, 0, 0);
+            ballBody.quaternion.set(0, 0, 0, 1);
+        }
+
+        // 改良倒瓶判斷：不只看角度，也看高度、離開球道、位移與持續倒斜幀數。
+        function getPinUpY(body) {
+            const up = new CANNON.Vec3(0, 1, 0);
+            const currentUp = new CANNON.Vec3(0, 1, 0);
+            body.quaternion.vmult(up, currentUp);
+            return currentUp.y;
+        }
+        function isKnockCandidate(p) {
+            const upY = getPinUpY(p.body);
+            const pos = p.body.position;
+            const dx = pos.x - p.startPos[0];
+            const dz = pos.z - p.startPos[2];
+            const moved = Math.sqrt(dx * dx + dz * dz);
+            const clearlyTilted = upY < 0.90;              // 約傾斜 25 度以上
+            const lowCenter = pos.y < PIN_HEIGHT * 0.38;   // 倒地時中心會明顯變低
+            const outOfLane = Math.abs(pos.x) > 3.35 || pos.z > -20 || pos.z < -36;
+            const hitAndShifted = moved > 0.95 && upY < 0.97;
+            return clearlyTilted || lowCenter || outOfLane || hitAndShifted;
+        }
+        function updatePinCandidateFrames(p) {
+            if (p.knocked || !p.mesh.visible) return;
+            if (isKnockCandidate(p)) p.knockFrames = Math.min((p.knockFrames || 0) + 1, 60);
+            else p.knockFrames = Math.max((p.knockFrames || 0) - 2, 0);
+        }
+        function shouldScorePin(p) {
+            const upY = getPinUpY(p.body);
+            const pos = p.body.position;
+            const hardTilt = upY < 0.86;
+            const hardLow = pos.y < PIN_HEIGHT * 0.34;
+            const sustainedTilt = (p.knockFrames || 0) >= 8;
+            const outOfLane = Math.abs(pos.x) > 3.45 || pos.z > -19.5 || pos.z < -36.5;
+            return hardTilt || hardLow || sustainedTilt || outOfLane;
+        }
+        function anyBodiesStillMoving() {
+            const ballSpeed = ballBody.velocity.length();
+            const pinMoving = pins.some(p => !p.knocked && p.mesh.visible && (p.body.velocity.length() > 0.12 || p.body.angularVelocity.length() > 0.2));
+            return ballSpeed > 0.25 || pinMoving;
+        }
+        function waitThenEvaluate(startMs, token) {
+            if (!gameStarted || token !== throwEvaluationToken || !document.getElementById('bowling-ui').classList.contains('active')) return;
+            const elapsed = Date.now() - startMs;
+            if (elapsed < 4300 || (elapsed < 7600 && anyBodiesStillMoving())) {
+                setTimeout(() => waitThenEvaluate(startMs, token), 350);
+                return;
+            }
+            if (!gameStarted || token !== throwEvaluationToken) return;
+            evaluate();
+        }
+        function evaluate() {
+            let count = 0;
+            pins.forEach(p => {
+                if (!p.knocked && shouldScorePin(p)) {
+                    p.knocked = true;
+                    count++;
+                    p.mesh.visible = false;
+                    p.body.position.set(0, -30, 0);
+                    p.body.velocity.set(0, 0, 0);
+                    p.body.angularVelocity.set(0, 0, 0);
+                }
+            });
+            if (count > 0) {
+                totalScore += count;
+                updateBowlingUI();
+            }
+            const left = pins.filter(p => !p.knocked).length;
+            if (throwsUsed >= 2 || left === 0) startAutoReturn();
+            else {
+                nextThrowBtn.style.display = 'block';
+                nextThrowBtn.textContent = t('nextThrow', { left });
+            }
+        }
+        function startAutoReturn() {
+            if (autoReturnInterval) clearInterval(autoReturnInterval);
+            countdownTimer.style.display = 'block';
+            let timeLeft = 2;
+            countdownTimer.textContent = t('returning', { time: timeLeft });
+            autoReturnInterval = setInterval(() => {
+                if (!gameStarted) {
+                    clearInterval(autoReturnInterval);
+                    autoReturnInterval = null;
+                    countdownTimer.style.display = 'none';
+                    return;
+                }
+                timeLeft--;
+                if (timeLeft > 0) countdownTimer.textContent = t('returning', { time: timeLeft });
+                else {
+                    clearInterval(autoReturnInterval);
+                    autoReturnInterval = null;
+                    countdownTimer.style.display = 'none';
+                    returnToQuiz();
+                }
+            }, 1000);
+        }
+        function startSwipe(e) {
+            if (isMoving || evaluatingThrow || !document.getElementById('bowling-ui').classList.contains('active')) return;
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            startX = e.clientX;
+            startY = e.clientY;
+            startTime = Date.now();
+        }
+        function endSwipe(e) {
+            if (isMoving || evaluatingThrow || !document.getElementById('bowling-ui').classList.contains('active')) return;
+            const time = Math.max(1, Date.now() - startTime);
+            const dY = startY - e.clientY;
+            if (dY > 50) {
+                isMoving = true;
+                evaluatingThrow = true;
+                throwsUsed++;
+                updateBowlingUI();
+                document.getElementById('hint-box').style.display = 'none';
+                const power = Math.min(dY / time * 24, 95);
+                ballBody.velocity.set((e.clientX - startX) / 12, 0, -power);
+                ballBody.angularVelocity.set(-power, 0, 0);
+                const thisThrowToken = ++throwEvaluationToken;
+                waitThenEvaluate(Date.now(), thisThrowToken);
+            }
+        }
+        function animate() {
+            requestAnimationFrame(animate);
+            world.step(1 / 60);
+            if (ballBody.position.y < BALL_RADIUS) ballBody.position.y = BALL_RADIUS;
+            ballMesh.position.copy(ballBody.position);
+            ballMesh.quaternion.copy(ballBody.quaternion);
+            pins.forEach(p => {
+                if (p.mesh.visible) {
+                    updatePinCandidateFrames(p);
+                    p.mesh.position.copy(p.body.position);
+                    p.mesh.position.y -= (0.7 * PIN_SCALE);
+                    p.mesh.quaternion.copy(p.body.quaternion);
+                }
+            });
+            renderer.render(scene, camera);
+        }
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            adjustCamera();
+        }
+    </script>
+</body>
+</html>
